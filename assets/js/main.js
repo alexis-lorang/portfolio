@@ -6,6 +6,20 @@
   const FLECHE =
     '<svg viewBox="0 0 32 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><path d="M0 8h30M23 1l7 7-7 7"/></svg>';
 
+  /* ---------- Titre et description d'une photo ---------- */
+  // Un titre qui n'est que le nom du fichier (« B1 », « C3 », « dsc0235 ») ne dit rien à personne : il est ignoré.
+  const titreReel = (p) => {
+    const t = (p.titre || '').trim();
+    return t && t.toLowerCase() !== String(p.id).toLowerCase() && !/^[a-z]{1,3}\d+$/i.test(t) ? t : '';
+  };
+  // Texte alternatif : le titre (et le lieu) s'il existe, sinon la sous-partie et la série.
+  const descriptionPhoto = (p) => {
+    const titre = titreReel(p);
+    if (titre) return p.lieu ? `${titre}, ${p.lieu}` : titre;
+    const contexte = p.groupe ? `${p.groupe}, série ${p.serie}` : `Série ${p.serie}`;
+    return p.lieu ? `${p.lieu} (${contexte})` : `Photographie de paysage : ${contexte}`;
+  };
+
   /* ---------- Protection des photos : pas de clic droit ni de glisser-déposer ---------- */
   const estPhoto = (cible) =>
     cible instanceof Element &&
@@ -423,7 +437,7 @@
         liste.forEach((p, n) => {
           const i = photos.length;
           const grand = `${base}${p.id}.webp`;
-          photos.push({ ...p, grand, cle });
+          photos.push({ ...p, grand, cle, groupe: g.nom || '', serie: serie.nom, rang: n + 1, effectif: liste.length });
           const a = document.createElement('a');
           a.href = grand;
           a.dataset.id = p.id;
@@ -435,7 +449,7 @@
           // une photo affichée en grand reçoit la grande version
           const zoom = Galerie.reglage(cle, p.id)[2];
           img.src = dispo[p.id][2] * zoom >= 26 ? grand : `${base}${p.id}-s.webp`;
-          img.alt = p.titre || `${g.nom || serie.nom} — photo ${n + 1}`;
+          img.alt = descriptionPhoto({ ...p, groupe: g.nom, serie: serie.nom });
           img.loading = i < 6 ? 'eager' : 'lazy';
           img.decoding = 'async';
           img.draggable = false;
@@ -557,8 +571,9 @@
     if (sousNav && nommes.length > 1) {
       sousNav.append(
         ...nommes.map((g) => {
-          const a = Object.assign(document.createElement('a'), { href: `#${g.id}`, textContent: g.nom });
-          if (g.annee) a.append(Object.assign(document.createElement('span'), { textContent: g.annee }));
+          const a = Object.assign(document.createElement('a'), { href: `#${g.id}` });
+          a.append(Object.assign(document.createElement('span'), { className: 'sous-nav__nom', textContent: g.nom }));
+          if (g.annee) a.append(Object.assign(document.createElement('span'), { className: 'sous-nav__annee', textContent: g.annee }));
           return a;
         })
       );
@@ -634,7 +649,7 @@
   }
 
   /* ---------- Visionneuse plein écran ---------- */
-  let boite, scene, legende, compteur, index = 0, origine = null;
+  let boite, scene, legende, index = 0, origine = null;
 
   function construire() {
     boite = document.createElement('div');
@@ -644,18 +659,16 @@
     boite.setAttribute('aria-label', 'Visionneuse de photos');
     boite.innerHTML = `
       <div class="visionneuse__barre">
-        <span class="visionneuse__compteur" aria-live="polite"></span>
         <button type="button" class="visionneuse__fermer">Fermer <span aria-hidden="true">✕</span></button>
       </div>
       <div class="visionneuse__scene">
         <button type="button" class="visionneuse__fleche visionneuse__fleche--prec" aria-label="Photo précédente">${FLECHE}</button>
         <button type="button" class="visionneuse__fleche visionneuse__fleche--suiv" aria-label="Photo suivante">${FLECHE}</button>
       </div>
-      <div class="visionneuse__legende"></div>`;
+      <div class="visionneuse__legende" aria-live="polite"></div>`;
     document.body.append(boite);
     scene = boite.querySelector('.visionneuse__scene');
     legende = boite.querySelector('.visionneuse__legende');
-    compteur = boite.querySelector('.visionneuse__compteur');
     boite.querySelector('.visionneuse__fermer').addEventListener('click', fermer);
     boite.querySelector('.visionneuse__fleche--prec').addEventListener('click', () => montrer(index - 1));
     boite.querySelector('.visionneuse__fleche--suiv').addEventListener('click', () => montrer(index + 1));
@@ -682,7 +695,7 @@
       setTimeout(() => ancienne.remove(), 500);
     });
     const img = new Image();
-    img.alt = p.titre || `Photo ${index + 1}`;
+    img.alt = descriptionPhoto(p);
     img.draggable = false;
     img.src = p.grand;
     img.dataset.angle = p.cle ? Galerie.quart(Galerie.reglage(p.cle, p.id)[3]) : 0;
@@ -692,11 +705,15 @@
     const afficher = () => requestAnimationFrame(() => img.classList.add('est-visible'));
     img.decode ? img.decode().then(afficher, afficher) : (img.onload = afficher);
 
-    compteur.textContent = `${String(index + 1).padStart(2, '0')} / ${String(photos.length).padStart(2, '0')}`;
-    legende.replaceChildren();
-    if (p.titre) legende.append(Object.assign(document.createElement('b'), { textContent: p.titre }));
-    if (p.titre && p.lieu) legende.append(' — ');
-    if (p.lieu) legende.append(p.lieu);
+    // Légende : la sous-partie (ou la série) et la place de la photo dans celle-ci, ex. « Bord de mer — 2 / 6 ».
+    // Une photo qui a un vrai titre l'affiche en premier. Jamais un nom de fichier.
+    const titre = titreReel(p);
+    const partie = p.groupe || p.serie;
+    const ligne = document.createElement('span');
+    ligne.append(Object.assign(document.createElement('b'), { textContent: titre || partie }));
+    const suite = [titre && p.lieu, titre && partie, `${p.rang} / ${p.effectif}`].filter(Boolean);
+    for (const morceau of suite) ligne.append(' — ', morceau);
+    legende.replaceChildren(ligne);
 
     // Précharge les voisines
     for (const n of [index + 1, index - 1]) {
