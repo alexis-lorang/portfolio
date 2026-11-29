@@ -807,4 +807,55 @@
 
   /* ---------- Année du pied de page ---------- */
   document.querySelectorAll('[data-annee]').forEach((el) => (el.textContent = new Date().getFullYear()));
+
+  /* ---------- Astronomie : constellations dans les marges ----------
+     Sur grand écran, chaque constellation se place dans la marge, à hauteur de la photo qui lui
+     correspond (dessins générés par outils/constellations.py, d'après les vraies étoiles).
+     Masquée si la marge est trop étroite pour la contenir. */
+  if (doc.classList.contains('page-astronomie')) {
+    const CONSTELLATIONS = [
+      // [photo voisine, dessin, nom, marge] : les côtés alternent de haut en bas
+      ['dsc6161-modifier', 'grande-ourse', 'Grande Ourse', 'droite'],
+      ['pleiades-final', 'pleiades', 'Pléiades', 'gauche'],
+      ['north-america', 'cygne', 'Cygne', 'droite'],
+      ['orion-final', 'orion', 'Orion', 'gauche'],
+      ['heart-nebula', 'cassiopee', 'Cassiopée', 'droite'],
+    ];
+    const dessins = CONSTELLATIONS.map(([photo, fichier, nom, cote]) => {
+      const img = Object.assign(new Image(), { src: `assets/img/constellations/${fichier}.svg`, alt: '', className: 'constellation' });
+      img.title = nom;
+      img.setAttribute('aria-hidden', 'true');
+      document.body.append(img);
+      return { photo, img, cote };
+    });
+    const placer = () => {
+      const largeur = doc.clientWidth;
+      // bords réels des photos (et non du conteneur) : la marge est l'espace vide entre la photo et le bord de l'écran
+      const cases = [...document.querySelectorAll('.galerie a')].map((a) => a.getBoundingClientRect());
+      const bordG = Math.min(...cases.map((r) => r.left)), bordD = Math.max(...cases.map((r) => r.right));
+      for (const { photo, img, cote } of dessins) {
+        const case_ = document.querySelector(`.galerie a[data-id="${photo}"]`);
+        if (!case_ || !cases.length || !img.naturalWidth) { img.hidden = true; continue; }
+        const p = case_.getBoundingClientRect();
+        const gauche = cote === 'gauche';
+        const marge = gauche ? bordG : largeur - bordD;
+        const w = img.naturalWidth, h = img.naturalHeight;
+        img.hidden = marge < w + 60;
+        if (img.hidden) continue;
+        // centrée dans la marge, à hauteur du milieu de la photo correspondante
+        const x = gauche ? (marge - w) / 2 : bordD + (marge - w) / 2;
+        img.style.left = `${Math.round(x + scrollX)}px`;
+        img.style.top = `${Math.round(p.top + scrollY + p.height / 2 - h / 2)}px`;
+      }
+    };
+    let attente = 0;
+    const plus_tard = () => { cancelAnimationFrame(attente); attente = requestAnimationFrame(placer); };
+    addEventListener('resize', plus_tard);
+    addEventListener('load', plus_tard);
+    dessins.forEach(({ img }) => img.addEventListener('load', plus_tard));
+    const observateur = new ResizeObserver(plus_tard);
+    observateur.observe(document.body);
+    document.querySelectorAll('.galerie').forEach((g) => observateur.observe(g));
+    setTimeout(plus_tard, 1200); // après la mise en place des grilles
+  }
 })();
